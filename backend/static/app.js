@@ -96,7 +96,6 @@ const renderDashboard = (dashboard, weather = null, water = null, threats = null
     { title: 'Soil type', value: farm.soilType || 'Not set', detail: 'Farmer supplied', tone: 'green' },
     { title: 'Weather', value: weather ? `${weather.current.temperatureC}°C · ${weather.current.condition}` : 'Unavailable', detail: weather ? `${weather.current.humidityPercent}% humidity · ${weather.current.rainfallMm} mm rain` : 'Live weather unavailable', tone: 'amber' },
     { title: 'Water requirement', value: water ? `${water.dailyIrrigationLitersEstimate} L/day est.` : 'Unavailable', detail: water ? `${water.nextSevenDaysLitersEstimate} L / 7-day estimate` : 'Needs crop, area, and live ET0', tone: 'teal' },
-    { title: 'Market prices', value: integrations.marketPrices === 'configured' ? 'Agmarknet API ready' : 'Needs API key', detail: 'data.gov.in mandi arrivals', tone: 'purple' },
     { title: 'Weather threat alerts', value: threats ? `${threats.alerts.length} Active` : farm.latitude == null ? 'Set farm location' : 'Loading...', detail: threats ? `Updated ${threats.retrievedAt || 'just now'} · weather indicators` : 'Uses current weather and forecast', tone: 'red' }
   ];
   dashboardCards.innerHTML = cards.map((card) => `
