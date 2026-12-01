@@ -44,7 +44,6 @@ DEMO_STATE = {
             {"title": "Crop Health", "value": "84%", "detail": "Stable vegetative growth", "tone": "blue"},
             {"title": "Disease Risk", "value": "Medium", "detail": "High humidity risk", "tone": "amber"},
             {"title": "Water Requirement", "value": "28 L/day", "detail": "Irrigation scheduled for evening", "tone": "teal"},
-            {"title": "Vegetation Health", "value": "NDVI 0.72", "detail": "Healthy canopy cover", "tone": "green"},
             {"title": "Expected Yield", "value": "6.2 t/acre", "detail": "Projected harvest in 18 days", "tone": "purple"},
             {"title": "Fertilizer", "value": "NPK Balanced", "detail": "Apply top dressing in 3 days", "tone": "orange"},
             {"title": "Threat Alerts", "value": "3 Active", "detail": "2 medium, 1 high", "tone": "red"}
@@ -74,24 +73,6 @@ DEMO_STATE = {
             "High humidity increases fungal risk in panicle stage.",
             "Light rainfall expected; adjust irrigation frequency.",
             "Warm conditions support crop growth but monitor water stress."
-        ]
-    },
-    "vegetation": {
-        "ndvi": 0.72,
-        "status": "Healthy vegetation",
-        "map": [
-            {"zone": "North", "value": 0.81, "label": "Healthy"},
-            {"zone": "North-East", "value": 0.69, "label": "Moderate"},
-            {"zone": "Center", "value": 0.76, "label": "Healthy"},
-            {"zone": "South-West", "value": 0.58, "label": "Stressed"},
-            {"zone": "South", "value": 0.64, "label": "Moderate"}
-        ],
-        "history": [
-            {"month": "Jun", "ndvi": 0.55},
-            {"month": "Jul", "ndvi": 0.62},
-            {"month": "Aug", "ndvi": 0.68},
-            {"month": "Sep", "ndvi": 0.72},
-            {"month": "Oct", "ndvi": 0.74}
         ]
     },
     "disease": {
@@ -127,10 +108,10 @@ DEMO_STATE = {
         "estimatedHarvestDate": "2026-10-15",
         "performance": "Good",
         "yieldReductionRisk": "Low to medium",
-        "factors": ["Stable rainfall", "Healthy vegetation index", "Balanced fertilizer plan"]
+        "factors": ["Stable rainfall", "Healthy crop development", "Balanced fertilizer plan"]
     },
     "threats": [
-        {"name": "Leaf Blast Risk", "risk": "High", "crop": "Rice", "stage": "Flowering", "source": "AI Disease Model", "evidence": "Humidity 68%, NDVI 0.72, observed lesions", "impact": "Can reduce grain quality and total yield.", "preventiveAction": "Improve spacing and spray fungicide", "solution": "Monitor daily and treat at first signs"},
+        {"name": "Leaf Blast Risk", "risk": "High", "crop": "Rice", "stage": "Flowering", "source": "AI Disease Model", "evidence": "Humidity 68%, observed lesions", "impact": "Can reduce grain quality and total yield.", "preventiveAction": "Improve spacing and spray fungicide", "solution": "Monitor daily and treat at first signs"},
         {"name": "Water Stress", "risk": "Medium", "crop": "Rice", "stage": "Flowering", "source": "Weather + Soil", "evidence": "High temperature and low rain forecast", "impact": "Stunted development and panicle sterility.", "preventiveAction": "Schedule evening irrigation", "solution": "Increase water frequency for 3 days"},
         {"name": "Nutrient Imbalance", "risk": "Low", "crop": "Rice", "stage": "Tillering", "source": "Soil + Fertilizer Analysis", "evidence": "Nitrogen recommendation issued", "impact": "Reduced tiller formation.", "preventiveAction": "Apply split nitrogen dose", "solution": "Check soil sampling report"}
     ],
@@ -143,7 +124,6 @@ DEMO_STATE = {
         "cropHealth": "Stable crop growth with slight disease stress.",
         "diseasePrediction": "Moderate risk of leaf blast confirmed by field and weather data.",
         "weatherAnalysis": "Warm and humid conditions continue for 3 days.",
-        "satelliteReport": "NDVI remains above healthy threshold overall.",
         "waterReport": "Water requirement is within expected range for this crop stage.",
         "fertilizerReport": "Balanced NPK, top-dressing recommended after rainfall.",
         "yieldReport": "Projected yield remains strong with manageable seasonal risk.",
