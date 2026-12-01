@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 import httpx
 
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
