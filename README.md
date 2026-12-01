@@ -1,6 +1,6 @@
 # Agriculture Threat Fusion
 
-A full-stack agriculture monitoring prototype for farmer profiles, crop recommendations, disease-image review, weather, water planning, satellite NDVI, mandi prices, yield estimates, and saved activity.
+A full-stack agriculture monitoring application for farmer profiles, crop recommendations, disease-image review, weather, water planning, mandi prices, yield estimates, and saved activity.
 
 ## Run locally
 
@@ -50,7 +50,6 @@ Farmer accounts, farm profiles, image records, and activity history are stored i
 
 - Weather and forecast: Open-Meteo, using saved farm coordinates.
 - Location search and reverse geocoding: OpenStreetMap Nominatim.
-- Satellite NDVI: Sentinel Hub Sentinel-2 L2A point sample; configure `SENTINELHUB_CLIENT_ID` and `SENTINELHUB_CLIENT_SECRET`.
 - Mandi prices: the farmer dashboard links directly to the [Agmarknet visualization dashboard](https://visualize.data.gov.in/?inst=9ef84268-d588-465a-a308-a864a43d0070). In-app price results use the data.gov.in API and require `DATA_GOV_IN_API_KEY` and, if needed, `DATA_GOV_IN_MARKET_RESOURCE_ID`.
 - Weather threat alerts: current farm weather and a seven-day forecast from Open-Meteo are checked for configured heat, cold, strong-wind, and heavy-rain thresholds. Alerts refresh on dashboard load and every 15 minutes while open. These are weather indicators only, not pest/disease diagnoses or official emergency warnings.
 - Yield: regional yield estimate from the trained India crop-production model when available; this is historical and not a farm-level or weather-adjusted forecast. See [dataset and licensing notes](backend/data/README.md).
