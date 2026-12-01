@@ -90,7 +90,6 @@
           <div class="feature-grid">
             <article class="feature-card"><span>🩺</span><h3>Specific Crop Disease Detection</h3><p>Upload a leaf photo to check for possible crop diseases and receive symptoms, treatment, and prevention guidance.</p></article>
             <article class="feature-card"><span>⛅</span><h3>Weather Monitoring</h3><p>Current conditions and a seven-day forecast use Open-Meteo for the saved farm coordinates.</p></article>
-            <article class="feature-card"><span>🛰️</span><h3>Satellite Vegetation</h3><p>Monitor vegetation conditions for your farm when satellite information is available.</p></article>
             <article class="feature-card"><span>💧</span><h3>Water Planning</h3><p>Get irrigation guidance using your crop, soil, and farm information.</p></article>
             <article class="feature-card"><span>🌱</span><h3>Soil and Crop Records</h3><p>Store crop, season, irrigation, water source, and optional soil test measurements per farmer.</p></article>
             <article class="feature-card"><span>📈</span><h3>Crop Yield Prediction</h3><p>View an estimated harvest based on your crop and farm details.</p></article>
@@ -159,7 +158,6 @@
             <a href="/recommendations" data-route-link>Crop Recommendation</a>
             <a href="/disease" data-route-link>Disease Detection</a>
             <a href="/weather" data-route-link>Weather</a>
-            <a href="/satellite" data-route-link>Satellite</a>
             <a href="/yield" data-route-link>Yield</a>
             <a href="/threats" data-route-link>Threats</a>
             <a href="/history" data-route-link>Activity</a>
@@ -184,11 +182,6 @@
               <div class="panel-title-row"><div class="panel-title">Live 7-Day Farm Weather Forecast</div><button class="secondary-btn" id="refreshWeatherButton" type="button">Refresh forecast</button></div>
               <p class="weather-source-note">Temperature, rain probability, expected rainfall, and reference evapotranspiration for your saved farm coordinates.</p>
               <div id="weatherForecast" class="forecast-list"></div>
-            </div>
-            <div class="panel" data-feature-view="satellite">
-              <div class="panel-title">Vegetation Status</div>
-              <div id="vegetationMap" class="vegetation-map"></div>
-              <button class="secondary-btn" id="loadSatelliteButton" type="button">Fetch Sentinel-2 NDVI</button>
             </div>
           </div>
 
@@ -291,7 +284,7 @@
               <div id="farmMap" aria-label="Farm location map"></div>
               <p id="mapStatus" class="map-status">No farm location saved. Click the map, move the pin, or allow device location to set coordinates.</p>
               <button class="secondary-btn" id="saveFarmButton" type="button">Save Farm Details</button>
-              <button class="primary-btn" type="submit">Generate Recommendation</button>
+              <button class="primary-btn" id="generateCropRecommendationButton" type="submit">Generate Recommendation</button>
             </form>
             <div id="recommendationResult" class="disease-result">Add your farm location and crop to generate a location-aware recommendation.</div>
           </div>
