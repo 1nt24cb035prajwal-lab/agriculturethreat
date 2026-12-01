@@ -8,7 +8,6 @@ const welcomeMessage = document.getElementById('welcomeMessage');
 const farmerProfileSummary = document.getElementById('farmerProfileSummary');
 const dashboardCards = document.getElementById('dashboardCards');
 const weatherForecast = document.getElementById('weatherForecast');
-const vegetationMap = document.getElementById('vegetationMap');
 const growthChart = document.getElementById('growthChart');
 const threatList = document.getElementById('threatList');
 const recommendationSummary = document.getElementById('recommendationSummary');
@@ -97,7 +96,6 @@ const renderDashboard = (dashboard, weather = null, water = null, threats = null
     { title: 'Soil type', value: farm.soilType || 'Not set', detail: 'Farmer supplied', tone: 'green' },
     { title: 'Weather', value: weather ? `${weather.current.temperatureC}°C · ${weather.current.condition}` : 'Unavailable', detail: weather ? `${weather.current.humidityPercent}% humidity · ${weather.current.rainfallMm} mm rain` : 'Live weather unavailable', tone: 'amber' },
     { title: 'Water requirement', value: water ? `${water.dailyIrrigationLitersEstimate} L/day est.` : 'Unavailable', detail: water ? `${water.nextSevenDaysLitersEstimate} L / 7-day estimate` : 'Needs crop, area, and live ET0', tone: 'teal' },
-    { title: 'Satellite / NDVI', value: integrations.satellite === 'configured' ? 'Sentinel Hub ready' : 'Needs credentials', detail: 'Sentinel-2 point sample', tone: 'blue' },
     { title: 'Market prices', value: integrations.marketPrices === 'configured' ? 'Agmarknet API ready' : 'Needs API key', detail: 'data.gov.in mandi arrivals', tone: 'purple' },
     { title: 'Weather threat alerts', value: threats ? `${threats.alerts.length} Active` : farm.latitude == null ? 'Set farm location' : 'Loading...', detail: threats ? `Updated ${threats.retrievedAt || 'just now'} · weather indicators` : 'Uses current weather and forecast', tone: 'red' }
   ];
@@ -109,7 +107,6 @@ const renderDashboard = (dashboard, weather = null, water = null, threats = null
     </div>
   `).join('');
 
-  vegetationMap.innerHTML = '<p class="empty-state">Satellite imagery and NDVI are not connected. No vegetation measurement is available.</p>';
   growthChart.innerHTML = '<p class="empty-state">Yield history will appear after real or farmer-recorded yield data is saved.</p>';
   renderThreatAlerts(threats, farm.latitude != null && farm.longitude != null);
   recommendationSummary.innerHTML = `
@@ -195,16 +192,6 @@ const loadMarketPrices = async () => {
   try {
     const result = await api.get('/api/markets' + (commodity ? `?commodity=${encodeURIComponent(commodity)}` : ''));
     output.innerHTML = result.records.length ? result.records.map(row => `<div class="list-item"><strong>${escapeHtml(row.market || 'Market')}</strong><p>${escapeHtml(row.commodity)} · ${escapeHtml(row.variety || 'Variety not stated')} · ${escapeHtml(row.arrivalDate || '')}</p><p>Min ₹${escapeHtml(row.minPriceRsPerQuintal)} · Modal ₹${escapeHtml(row.modalPriceRsPerQuintal)} · Max ₹${escapeHtml(row.maxPriceRsPerQuintal)} / quintal</p></div>`).join('') + `<small class="data-source">Source: ${escapeHtml(result.source)} · ${escapeHtml(result.retrievedAt)}</small>` : '<p>No matching market records were returned.</p>';
-  } catch (error) { output.textContent = error.message; }
-};
-
-const loadSatelliteNdvi = async () => {
-  const output = vegetationMap;
-  if (!output) return;
-  output.textContent = 'Requesting Sentinel-2 imagery sample...';
-  try {
-    const result = await api.get('/api/vegetation');
-    output.innerHTML = `<strong>NDVI:</strong> ${escapeHtml(result.ndvi)}<p>Source: ${escapeHtml(result.source)} · ${escapeHtml(result.retrievedAt)}</p><small>${escapeHtml(result.notice)}</small>`;
   } catch (error) { output.textContent = error.message; }
 };
 
@@ -294,7 +281,6 @@ const routeTitles = {
   recommendations: ['Decision support', 'Crop Recommendation'],
   disease: ['Image review', 'Disease Detection'],
   weather: ['Open-Meteo', 'Weather Monitoring'],
-  satellite: ['Provider unavailable', 'Satellite Vegetation'],
   yield: ['Historical district-level model', 'Crop Yield'],
   threats: ['Open-Meteo indicators', 'Weather Threat Alerts'],
   history: ['Your account records', 'Activity History'],
@@ -346,6 +332,8 @@ const renderCurrentPage = async () => {
   document.getElementById('pageEyebrow').textContent = eyebrow;
   document.getElementById('pageTitle').textContent = title;
   document.getElementById('farmPanelTitle').textContent = page === 'recommendations' ? 'Location and Crop Suitability Inputs' : 'Crop and Land Information';
+  document.getElementById('generateCropRecommendationButton').classList.toggle('hidden', page === 'farm');
+  document.getElementById('recommendationResult').classList.toggle('hidden', page === 'farm');
   document.getElementById('historyPanelTitle').textContent = page === 'reports' ? 'Saved Activity Report' : 'Activity History';
   document.querySelectorAll('.farmer-navigation a').forEach((link) => {
     link.classList.toggle('active', link.pathname === `/${page}`);
@@ -353,7 +341,6 @@ const renderCurrentPage = async () => {
   document.querySelector('[data-feature-view~="settings"]').classList.toggle('hidden', page !== 'settings');
   document.getElementById('downloadReportButton').classList.toggle('hidden', page !== 'reports');
   if (page === 'yield') { loadYieldEstimate(); loadMarketPrices(); }
-  if (page === 'satellite') loadSatelliteNdvi();
 };
 
 const logout = () => {
@@ -487,7 +474,7 @@ const analyzeDisease = async (event) => {
 
     const {
       predictedDisease, diseaseName, detectedCrop, severity, symptoms, treatment, prevention,
-      warning, predictionStatus, cropName, cropStage, location, affectedCropParts = [],
+      predictionStatus, cropName, cropStage, location, affectedCropParts = [],
       nutrientDeficienciesToCheck = [], fertilizerRecommendations = [], nutrientNotice,
       scoreType, similarityPct, causalAgent, fertilizerAdvice
     } = result.result;
@@ -515,8 +502,7 @@ const analyzeDisease = async (event) => {
           <p>${escapeHtml(treatment)}</p>
           <h3>Prevention</h3><p>${escapeHtml(prevention)}</p>
           <h3>Fertilizer guidance</h3><p>${escapeHtml(fertilizerAdvice || nutrientNotice || 'Confirm nutrient needs with a soil test.')}</p>
-        </section>
-        <small class="diagnosis-warning">${escapeHtml(warning)}</small>`;
+        </section>`;
       renderActivity((await api.get('/api/activity')).items);
       return;
     }
@@ -868,7 +854,6 @@ document.getElementById('loadThreatsButton').addEventListener('click', async () 
     button.disabled = false;
   }
 });
-document.getElementById('loadSatelliteButton').addEventListener('click', loadSatelliteNdvi);
 
 logoutButton.addEventListener('click', logout);
 diseaseForm.addEventListener('submit', analyzeDisease);
