@@ -398,11 +398,6 @@ class PlantDiseaseModel:
             "fertilizerAdvice": info["fertilizerAdvice"],
             "affectedCropParts": ["Leaves", "stems"],
             "topPredictions": [{"crop": crop, "disease": disease_name, "label": f"{crop} — {disease_name}"}],
-            "warning": (
-                "Prototype uses one reference image per disease. This visual similarity is not "
-                "diagnostic confidence or measured accuracy; it always returns the closest of "
-                "the ten references. Confirm the disease with an agricultural expert."
-            ),
             "modelName": "Ten-image reference matcher",
         }
 
