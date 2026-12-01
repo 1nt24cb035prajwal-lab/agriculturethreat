@@ -388,7 +388,6 @@ body[data-page="settings"] [data-feature-view] {
 
 body[data-page="dashboard"] [data-feature-view~="dashboard"],
 body[data-page="dashboard"] [data-feature-view~="weather"],
-body[data-page="dashboard"] [data-feature-view~="yield"],
 body[data-page="dashboard"] [data-feature-view~="threats"],
 body[data-page="farm"] [data-feature-view~="farm"],
 body[data-page="recommendations"] [data-feature-view~="recommendations"],
