@@ -378,7 +378,6 @@ body[data-page="farm"] [data-feature-view],
 body[data-page="recommendations"] [data-feature-view],
 body[data-page="disease"] [data-feature-view],
 body[data-page="weather"] [data-feature-view],
-body[data-page="satellite"] [data-feature-view],
 body[data-page="yield"] [data-feature-view],
 body[data-page="threats"] [data-feature-view],
 body[data-page="history"] [data-feature-view],
@@ -389,14 +388,12 @@ body[data-page="settings"] [data-feature-view] {
 
 body[data-page="dashboard"] [data-feature-view~="dashboard"],
 body[data-page="dashboard"] [data-feature-view~="weather"],
-body[data-page="dashboard"] [data-feature-view~="satellite"],
 body[data-page="dashboard"] [data-feature-view~="yield"],
 body[data-page="dashboard"] [data-feature-view~="threats"],
 body[data-page="farm"] [data-feature-view~="farm"],
 body[data-page="recommendations"] [data-feature-view~="recommendations"],
 body[data-page="disease"] [data-feature-view~="disease"],
 body[data-page="weather"] [data-feature-view~="weather"],
-body[data-page="satellite"] [data-feature-view~="satellite"],
 body[data-page="yield"] [data-feature-view~="yield"],
 body[data-page="threats"] [data-feature-view~="threats"],
 body[data-page="history"] [data-feature-view~="history"],
@@ -415,7 +412,6 @@ body:not([data-page="dashboard"]) .dashboard-grid {
 
 body[data-page="dashboard"] .two-col-layout,
 body[data-page="weather"] .two-col-layout,
-body[data-page="satellite"] .two-col-layout,
 body[data-page="yield"] .two-col-layout,
 body[data-page="threats"] .two-col-layout {
   display: grid;
