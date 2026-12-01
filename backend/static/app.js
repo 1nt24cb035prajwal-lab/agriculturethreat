@@ -10,7 +10,6 @@ const dashboardCards = document.getElementById('dashboardCards');
 const weatherForecast = document.getElementById('weatherForecast');
 const growthChart = document.getElementById('growthChart');
 const threatList = document.getElementById('threatList');
-const recommendationSummary = document.getElementById('recommendationSummary');
 const adminStats = document.getElementById('adminStats');
 const diseaseForm = document.getElementById('diseaseForm');
 const diseaseImageInput = document.getElementById('diseaseImage');
@@ -108,14 +107,6 @@ const renderDashboard = (dashboard, weather = null, water = null, threats = null
 
   growthChart.innerHTML = '<p class="empty-state">Yield history will appear after real or farmer-recorded yield data is saved.</p>';
   renderThreatAlerts(threats, farm.latitude != null && farm.longitude != null);
-  recommendationSummary.innerHTML = `
-    <div><strong>Farm:</strong> ${escapeHtml(farm.farmName || 'Not saved')}</div>
-    <div><strong>Crop:</strong> ${escapeHtml(farm.cropName || 'Not set')}</div>
-    <div><strong>Location:</strong> ${escapeHtml(location)}</div>
-    <div id="waterEstimateDetails"><strong>Water requirement:</strong> ${water ? `${escapeHtml(water.dailyIrrigationLitersEstimate)} L/day · ${escapeHtml(water.nextSevenDaysLitersEstimate)} L over 7 days` : 'Save crop, area, and map coordinates for an estimate.'}</div>
-    ${water ? `<small>${escapeHtml(water.notice)}</small>` : ''}
-    <div><strong>Yield and soil-test fertilizer:</strong> Historical regional yield estimates are available in the Yield section; no validated soil-test fertilizer data is connected.</div>
-  `;
   document.getElementById('settingsSummary').innerHTML = `
     <div><strong>Farmer:</strong> ${escapeHtml(farmer.name)}</div>
     <div><strong>Email:</strong> ${escapeHtml(farmer.email)}</div>
