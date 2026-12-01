@@ -340,7 +340,6 @@ async def get_dashboard(farmer: dict = Depends(require_farmer)):
         "farm": farm,
         "integrations": {
             "weather": "configured",
-            "satellite": advanced_services.configured_status()["sentinelHub"],
             "marketPrices": advanced_services.configured_status()["marketPrices"],
             "nearbyMarkets": advanced_services.configured_status()["marketPrices"],
             "smsAlerts": advanced_services.configured_status()["smsOtp"],
@@ -403,19 +402,6 @@ async def search_farm_location(q: str, farmer: dict = Depends(require_farmer)):
     except integrations.ProviderUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return {"results": results, "source": "OpenStreetMap Nominatim"}
-
-
-@app.get("/api/vegetation")
-async def get_vegetation(farmer: dict = Depends(require_farmer)):
-    farm = database.get_farm(farmer["id"])
-    if farm.get("latitude") is None or farm.get("longitude") is None:
-        raise HTTPException(status_code=400, detail="Save farm coordinates before requesting satellite NDVI.")
-    try:
-        result = await advanced_services.fetch_sentinel_ndvi(float(farm["latitude"]), float(farm["longitude"]))
-    except advanced_services.ProviderUnavailable as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    database.record_activity(farmer["id"], "satellite_ndvi", {"ndvi": result["ndvi"], "source": result["source"]})
-    return result
 
 
 @app.get("/api/disease")
@@ -679,7 +665,7 @@ async def disease_status():
 async def application_page(page_name: str, request: Request):
     pages = {
         "login", "register", "dashboard", "farm", "recommendations", "disease",
-        "weather", "satellite", "yield", "threats", "history", "reports", "settings",
+        "weather", "yield", "threats", "history", "reports", "settings",
     }
     if page_name not in pages:
         raise HTTPException(status_code=404, detail="Page not found.")
