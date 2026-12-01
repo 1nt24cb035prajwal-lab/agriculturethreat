@@ -137,6 +137,9 @@ def analyze_weather_threats(weather: dict) -> list[dict]:
 
 
 async def fetch_weather(latitude: float, longitude: float) -> dict:
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        raise ProviderUnavailable("The saved farm coordinates are invalid. Update the farm location and try again.")
+
     params = {
         "latitude": latitude,
         "longitude": longitude,
@@ -145,32 +148,98 @@ async def fetch_weather(latitude: float, longitude: float) -> dict:
         "timezone": "auto",
         "forecast_days": 7,
     }
-    try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers={"User-Agent": "AgricultureThreatFusion/1.0 (farm weather lookup)"}) as client:
-            response = await client.get(OPEN_METEO_URL, params=params)
-            response.raise_for_status()
-            payload = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        raise ProviderUnavailable("Open-Meteo weather service did not return usable data.") from exc
+
+    # Retry short-lived network, rate-limit, and provider-server failures.
+    payload = None
+    last_error = None
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(25.0, connect=10.0),
+        headers={"User-Agent": "AgricultureThreatFusion/1.0 (farm weather lookup)"},
+    ) as client:
+        for attempt in range(3):
+            try:
+                response = await client.get(OPEN_METEO_URL, params=params)
+                if response.status_code == 429 or response.status_code >= 500:
+                    response.raise_for_status()
+                response.raise_for_status()
+                payload = response.json()
+                break
+            except httpx.HTTPStatusError as exc:
+                last_error = exc
+                status = exc.response.status_code
+                if status != 429 and status < 500:
+                    try:
+                        detail = exc.response.json().get("reason") or exc.response.json().get("message")
+                    except (ValueError, AttributeError):
+                        detail = None
+                    raise ProviderUnavailable(
+                        f"Open-Meteo rejected the weather request (HTTP {status})"
+                        + (f": {detail}" if detail else ". Check the farm coordinates and requested weather data.")
+                    ) from exc
+            except (httpx.TimeoutException, httpx.RequestError) as exc:
+                last_error = exc
+            except ValueError as exc:
+                raise ProviderUnavailable("Open-Meteo returned a response that could not be read. Please try again.") from exc
+
+            if attempt < 2:
+                await asyncio.sleep(attempt + 1)
+
+    if payload is None:
+        reason = "timed out" if isinstance(last_error, httpx.TimeoutException) else "could not be reached"
+        raise ProviderUnavailable(
+            f"Weather service {reason} after 3 attempts. Please refresh in a minute."
+        ) from last_error
+
+    if not isinstance(payload, dict):
+        raise ProviderUnavailable("Open-Meteo returned an unexpected weather response. Please try again.")
+
+    if payload.get("error"):
+        reason = payload.get("reason") or payload.get("message") or "unknown provider error"
+        raise ProviderUnavailable(f"Open-Meteo weather error: {reason}")
 
     current = payload.get("current") or {}
     daily = payload.get("daily") or {}
     required_current = ("temperature_2m", "relative_humidity_2m", "precipitation", "wind_speed_10m", "weather_code")
-    if any(current.get(key) is None for key in required_current):
-        raise ProviderUnavailable("Open-Meteo returned an incomplete current-weather record.")
+    if not isinstance(current, dict) or any(current.get(key) is None for key in required_current):
+        raise ProviderUnavailable("Open-Meteo returned incomplete current-weather data. Please refresh later.")
+
+    required_daily = (
+        "time", "weather_code", "temperature_2m_max", "temperature_2m_min",
+        "precipitation_probability_max", "precipitation_sum",
+    )
+    if not isinstance(daily, dict):
+        raise ProviderUnavailable("Open-Meteo did not return a daily forecast. Please refresh later.")
+    missing = [key for key in required_daily if not isinstance(daily.get(key), list) or not daily.get(key)]
+    if missing:
+        raise ProviderUnavailable("Open-Meteo returned an incomplete 7-day forecast. Please refresh later.")
+
+    day_count = min(len(daily[key]) for key in required_daily)
+    et0_values = daily.get("et0_fao_evapotranspiration")
+    if not isinstance(et0_values, list):
+        et0_values = []
 
     forecast = []
-    day_count = len(daily.get("time") or [])
     for index in range(day_count):
-        forecast.append({
-            "date": daily["time"][index],
-            "condition": _weather_code_description(int(daily["weather_code"][index])),
-            "temperatureMaxC": daily["temperature_2m_max"][index],
-            "temperatureMinC": daily["temperature_2m_min"][index],
-            "rainProbabilityPercent": daily["precipitation_probability_max"][index],
-            "rainfallMm": daily["precipitation_sum"][index],
-            "referenceEvapotranspirationMm": (daily.get("et0_fao_evapotranspiration") or [None] * day_count)[index],
-        })
+        try:
+            forecast.append({
+                "date": daily["time"][index],
+                "condition": _weather_code_description(int(daily["weather_code"][index])),
+                "temperatureMaxC": daily["temperature_2m_max"][index],
+                "temperatureMinC": daily["temperature_2m_min"][index],
+                "rainProbabilityPercent": daily["precipitation_probability_max"][index],
+                "rainfallMm": daily["precipitation_sum"][index],
+                "referenceEvapotranspirationMm": et0_values[index] if index < len(et0_values) else None,
+            })
+        except (TypeError, ValueError, IndexError) as exc:
+            raise ProviderUnavailable("Open-Meteo returned invalid daily forecast values. Please refresh later.") from exc
+
+    if not forecast:
+        raise ProviderUnavailable("Open-Meteo did not return any forecast days. Please refresh later.")
+
+    try:
+        condition = _weather_code_description(int(current["weather_code"]))
+    except (TypeError, ValueError) as exc:
+        raise ProviderUnavailable("Open-Meteo returned an invalid current weather condition.") from exc
 
     return {
         "source": "Open-Meteo",
@@ -184,7 +253,7 @@ async def fetch_weather(latitude: float, longitude: float) -> dict:
             "rainfallMm": current["precipitation"],
             "windSpeedKph": current["wind_speed_10m"],
             "cloudCoverPercent": current.get("cloud_cover"),
-            "condition": _weather_code_description(int(current["weather_code"])),
+            "condition": condition,
             "observedAt": current.get("time"),
         },
         "forecast": forecast,
