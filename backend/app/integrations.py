@@ -208,6 +208,23 @@ async def fetch_weather(latitude: float, longitude: float) -> dict:
             day_key = timestamp.date().isoformat()
             bucket = daily.setdefault(day_key, {"date": day_key, "temps": [], "rainfallMm": 0.0, "rainProbabilityPercent": None, "condition": "Unknown conditions"})
             bucket["temps"].append(float(temperature))
+            symbol = (
+                (((point.get("data") or {}).get("next_1_hours") or {}).get("summary") or {}).get("symbol_code")
+                or (((point.get("data") or {}).get("next_6_hours") or {}).get("summary") or {}).get("symbol_code")
+                or ""
+            ).lower()
+            if "thunder" in symbol:
+                bucket["condition"] = "Thunderstorm"
+            elif "snow" in symbol or "sleet" in symbol:
+                bucket["condition"] = "Snow"
+            elif "rain" in symbol or "shower" in symbol:
+                bucket["condition"] = "Rain"
+            elif "fog" in symbol:
+                bucket["condition"] = "Fog"
+            elif "cloud" in symbol or "overcast" in symbol:
+                bucket["condition"] = "Cloudy"
+            elif "clear" in symbol or "fair" in symbol:
+                bucket["condition"] = "Clear sky"
             next_hour = (point.get("data") or {}).get("next_1_hours") or {}
             next_six = (point.get("data") or {}).get("next_6_hours") or {}
             precipitation = (next_hour.get("details") or {}).get("precipitation_amount")
