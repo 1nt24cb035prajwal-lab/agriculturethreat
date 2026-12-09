@@ -440,7 +440,7 @@ async def get_water(farmer: dict = Depends(require_farmer)):
     irrigation_method = str(farm.get("irrigationType") or "").lower()
     efficiency = 0.9 if "drip" in irrigation_method else 0.75 if "sprinkler" in irrigation_method else 0.6 if "flood" in irrigation_method else 0.65 if "furrow" in irrigation_method else 1.0
     forecast = weather["forecast"]
-    if not forecast or forecast[0].get("referenceEvapotranspirationMm") is None:
+    if not forecast or not any(day.get("referenceEvapotranspirationMm") is not None for day in forecast):
         raise HTTPException(status_code=503, detail="Reference evapotranspiration is missing from the weather provider response.")
 
     daily_estimates = []
