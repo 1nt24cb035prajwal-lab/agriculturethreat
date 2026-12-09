@@ -107,7 +107,7 @@ The GitHub Actions workflow runs the backend regression tests on pull requests.
 
 Disease photo analysis uses Gemini Vision when the local ten-image reference model is absent. If `backend/models/plant_disease_reference_model.joblib` is present, uploads are matched to the closest of its ten reference photos instead. That prototype reports image-feature similarity only; it is not disease confidence, probability, or measured accuracy and always chooses a closest class.
 
-The farm dashboard retrieves a live seven-day Open-Meteo forecast for saved farm coordinates, including temperature, rainfall probability, rainfall totals, and FAO reference evapotranspiration. It refreshes automatically every 15 minutes and can be refreshed manually.
+The farm dashboard retrieves a live seven-day MET Norway forecast for saved farm coordinates, including temperature, rainfall probability, and rainfall totals. Weather responses are cached for three hours to respect provider update intervals. Approximate Hargreaves reference evapotranspiration is used for irrigation planning.
 
 
 
