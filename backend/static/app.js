@@ -430,16 +430,14 @@ const analyzeDisease = async (event) => {
   const savedCrop = cropRecommendationForm.elements.namedItem('cropName').value;
   const diseaseCropInput = document.getElementById('diseaseCropName');
   if (!diseaseCropInput.value.trim() && savedCrop) diseaseCropInput.value = savedCrop;
-
   if (!file) {
-    diseaseResult.textContent = 'Please select a crop image from the camera or gallery.';
+    diseaseResult.textContent = 'Please upload a clear photo of your crop or plant.';
     return;
   }
-
   const formData = new FormData();
   formData.append('file', file);
   const cropMetadata = new FormData(cropRecommendationForm);
-  const diseaseCropName = document.getElementById('diseaseCropName').value.trim() || cropMetadata.get('cropName') || '';
+  const diseaseCropName = diseaseCropInput.value.trim() || cropMetadata.get('cropName') || '';
   const diseaseCropStage = document.getElementById('diseaseCropStage').value;
   if (diseaseCropName) formData.append('cropName', diseaseCropName);
   if (diseaseCropStage) formData.append('cropStage', diseaseCropStage);
@@ -447,118 +445,60 @@ const analyzeDisease = async (event) => {
     const value = cropMetadata.get(field);
     if (value !== null && String(value).trim() !== '') formData.append(field, value);
   }
-
-  diseaseResult.textContent = 'Analyzing crop image...';
-
+  diseaseResult.textContent = 'Checking your crop photo...';
   try {
     const response = await fetch('/api/disease/analyze', {
       method: 'POST',
       credentials: 'include',
       body: formData
     });
-
-    const result = await response.json();
-    if (!response.ok) {
-      throw new Error(result.detail || 'Disease analysis failed.');
-    }
-
-    const {
-      predictedDisease, diseaseName, detectedCrop, severity, symptoms, treatment, prevention,
-      predictionStatus, cropName, cropStage, location, affectedCropParts = [],
-      nutrientDeficienciesToCheck = [], fertilizerRecommendations = [], nutrientNotice,
-      scoreType, similarityPct, causalAgent, fertilizerAdvice
-    } = result.result;
-    const cropMismatch = cropName && cropName !== 'Not provided' && detectedCrop
-      && !(
-        ({ maize: 'corn', corn: 'corn', pepper: 'bellpepper', 'bell pepper': 'bellpepper' }[cropName.toLowerCase()] || cropName.toLowerCase().replace(/[^a-z]/g, ''))
-        === detectedCrop.toLowerCase().replace(/[^a-z]/g, '')
-      );
-    if (scoreType === 'reference_similarity') {
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.detail || 'Unable to analyse this photo.');
+    const result = payload.result || {};
+    if (result.predictionStatus === 'needs_review') {
       diseaseResult.innerHTML = `
         <div class="diagnosis-summary">
-          <strong>Crop:</strong> ${escapeHtml(cropName)} · <strong>Growth stage:</strong> ${escapeHtml(cropStage || 'Not provided')}<br>
-          <strong>Closest reference:</strong> ${escapeHtml(predictedDisease)}<br>
-          ${causalAgent ? `<strong>Causal agent:</strong> ${escapeHtml(causalAgent)}<br>` : ''}
-          <strong>Visual similarity (not confidence):</strong> ${similarityPct}%<br>
-          <strong>Farm location:</strong> ${escapeHtml([location.village, location.district, location.state].filter(Boolean).join(', ') || 'Not provided')}
-          ${cropMismatch ? `<p class="diagnosis-warning">Crop mismatch: selected ${escapeHtml(cropName)}, but the closest reference is ${escapeHtml(detectedCrop)}.</p>` : ''}
-        </div>
-        <section class="diagnosis-section">
-          <h3>Symptoms and affected plant parts</h3>
-          <p>${escapeHtml(symptoms)}</p>
-        </section>
-        <section class="diagnosis-section">
-          <h3>Guidance if this closest reference is relevant</h3>
-          <p>${escapeHtml(treatment)}</p>
-          <h3>Prevention</h3><p>${escapeHtml(prevention)}</p>
-          <h3>Fertilizer guidance</h3><p>${escapeHtml(fertilizerAdvice || nutrientNotice || 'Confirm nutrient needs with a soil test.')}</p>
-        </section>`;
-      renderActivity((await api.get('/api/activity')).items);
+          <h3>Unable to identify the disease clearly</h3>
+          <p>Please upload a sharp, well-lit photo showing the affected crop part.</p>
+        </div>`;
       return;
     }
-    if (predictionStatus === 'needs_review') {
-      const referenceCrop = detectedCrop || cropName || 'plant';
-      const reviewGoogleUrl = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(`${referenceCrop} plant leaf disease symptoms reference`)}`;
-      diseaseResult.innerHTML = `
-        <div class="diagnosis-summary">
-          <strong>Crop:</strong> ${escapeHtml(cropName)} · <strong>Growth stage:</strong> ${escapeHtml(cropStage || 'Not provided')}<br>
-          <strong>Result:</strong> Unable to identify the problem clearly
-          <p>We don't want to incorrectly label your crop as healthy or recommend the wrong treatment.</p>
-          <p><a class="secondary-btn google-reference-link" href="${reviewGoogleUrl}" target="_blank" rel="noopener noreferrer">View similar leaf symptoms on Google Images</a></p>
-        </div>
-        <section class="diagnosis-section">
-          <h3>What to do next</h3>
-          <p>${escapeHtml(symptoms)}</p>
-          <p><strong>Suggested next step:</strong> ${escapeHtml(treatment)}</p>
-        </section>
-        <section class="diagnosis-section">
-          <h3>Prevention</h3><p>${escapeHtml(prevention)}</p>
-        </section>`;
-      renderActivity((await api.get('/api/activity')).items);
-      return;
-    }
-    const deficiencyMarkup = nutrientDeficienciesToCheck.length
-      ? nutrientDeficienciesToCheck.map((item) => `
-          <article class="nutrient-card">
-            <strong>${escapeHtml(item.nutrient)}</strong>
-            <p>${escapeHtml(item.possibleSymptoms)}</p>
-            <small>Fertilizer sources: ${item.fertilizers.map(escapeHtml).join(', ')}</small>
-          </article>
-        `).join('')
-      : '<p>No crop-specific nutrient checklist is available. Ask an agricultural officer for a soil test.</p>';
-    const googleImageUrl = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(`${detectedCrop} ${diseaseName || predictedDisease} plant leaf symptoms`)}`;
+    const diseaseTitle = result.diseaseName || result.predictedDisease || 'Crop condition';
+    const cropTitle = result.detectedCrop || result.cropName || diseaseCropName || 'Crop';
+    const confidence = result.confidencePct !== null && result.confidencePct !== undefined
+      && Number.isFinite(Number(result.confidencePct)) && result.scoreType !== 'reference_similarity'
+      ? `<p><strong>Confidence:</strong> ${escapeHtml(result.confidencePct)}%</p>`
+      : '';
+    const fertilizerNames = Array.isArray(result.fertilizerProducts) ? result.fertilizerProducts : [];
+    const fertilizerMarkup = fertilizerNames.length
+      ? fertilizerNames.map(escapeHtml).join(', ')
+      : 'Use a balanced fertilizer only if recommended by a soil test.';
     diseaseResult.innerHTML = `
       <div class="diagnosis-summary">
-        <strong>Crop:</strong> ${escapeHtml(cropName)} · <strong>Growth stage:</strong> ${escapeHtml(cropStage || 'Not provided')}<br>
-        <strong>Farm location:</strong> ${escapeHtml([location.village, location.district, location.state].filter(Boolean).join(', ') || 'Not provided')}<br>
-        <strong>Detected disease:</strong> ${escapeHtml(predictedDisease)}<br>
-        <strong>Specific disease:</strong> ${escapeHtml(diseaseName || predictedDisease)}
-        <p><a class="secondary-btn google-reference-link" href="${googleImageUrl}" target="_blank" rel="noopener noreferrer">Compare with Google Images references</a></p>
-        <small>Use reference photos to compare visible signs. Search images are examples, not proof of diagnosis.</small>
-        ${cropMismatch ? `<p class="diagnosis-warning">Crop mismatch: your selected crop is ${escapeHtml(cropName)}, but the possible match is ${escapeHtml(detectedCrop)}. Please check the image and selected crop before using this result.</p>` : ''}
+        <h3>${escapeHtml(cropTitle)} — ${escapeHtml(diseaseTitle)}</h3>
+        ${confidence}
+        <p><strong>Severity:</strong> ${escapeHtml(result.severity || 'Needs field inspection')}</p>
       </div>
       <section class="diagnosis-section">
-        <h3>Symptoms and affected plant parts</h3>
-        <p>${escapeHtml(symptoms || 'Compare the visible symptoms with the crop in the field.')}</p>
-        <p><strong>Parts to inspect:</strong> ${affectedCropParts.map(escapeHtml).join(', ') || 'Leaves and stems'}</p>
+        <h3>Symptoms</h3>
+        <p>${escapeHtml(result.symptoms || 'Compare the visible signs with the crop and seek local confirmation.')}</p>
       </section>
       <section class="diagnosis-section">
-        <h3>Fertilizer names and nutrient deficiencies to check</h3>
-        <div class="nutrient-grid">${deficiencyMarkup}</div>
-        <p class="nutrient-notice">${escapeHtml(nutrientNotice || 'Confirm nutrient needs with a soil test before applying fertilizer.')}</p>
-        <p><strong>Fertilizer products to discuss with an agronomist:</strong> ${fertilizerRecommendations.map(escapeHtml).join(', ') || 'Based on soil test'}</p>
+        <h3>Treatment</h3>
+        <p>${escapeHtml(result.treatment || 'Ask a local agricultural officer to confirm the cause before treatment.')}</p>
       </section>
       <section class="diagnosis-section">
-        <h3>Disease treatment</h3>
-        <p>${escapeHtml(treatment)}</p>
-        <h3>Prevention</h3>
-        <p>${escapeHtml(prevention)}</p>
+        <h3>Precautions</h3>
+        <p>${escapeHtml(result.prevention || 'Use healthy planting material and inspect the crop regularly.')}</p>
       </section>
-      <small class="diagnosis-warning">Image-based guidance is not a confirmed field diagnosis. Fertilizers correct nutrient shortages; they do not cure fungal, bacterial, or viral diseases.</small>
-    `;
+      <section class="diagnosis-section">
+        <h3>Fertilizer recommendation</h3>
+        <p><strong>Name:</strong> ${fertilizerMarkup}</p>
+        <p><strong>Amount and usage:</strong> ${escapeHtml(result.fertilizerUsage || result.fertilizerAdvice || 'Apply only at the soil-test-based rate recommended for this crop. No extra fertilizer dose is recommended for disease control.')}</p>
+      </section>`;
     renderActivity((await api.get('/api/activity')).items);
   } catch (error) {
-    diseaseResult.textContent = error.message || 'Unable to analyze the uploaded crop image.';
+    diseaseResult.textContent = error.message || 'Unable to analyse the uploaded photo.';
   }
 };
 

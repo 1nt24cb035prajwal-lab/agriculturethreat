@@ -65,6 +65,8 @@ TARGET_DISEASES = {
         "treatment": "Strip off affected lower leaves and sheaths. Reduce excessive planting density and use resistant varieties.",
         "prevention": "Maintain recommended plant spacing and scout lower leaves and sheaths regularly.",
         "fertilizerAdvice": "No fertilizer cures this fungal disease. Avoid excess nitrogen and apply nutrients according to a soil test.",
+        "fertilizerProducts": ["Urea", "DAP", "MOP (potash)"],
+        "fertilizerUsage": "Additional fertilizer for disease control: 0 kg/acre. Apply routine NPK only at the soil-test and local maize-recommendation rate; avoid excess nitrogen.",
     },
     "Maize___Downy_Mildew": {
         "crop": "Maize",
@@ -75,6 +77,8 @@ TARGET_DISEASES = {
         "treatment": "Use locally registered metalaxyl-treated seed before sowing and remove infected plants early.",
         "prevention": "Use healthy seed and inspect seedlings early; follow local pesticide labels and regulations.",
         "fertilizerAdvice": "No fertilizer cures downy mildew. Use balanced, soil-test-based nutrition and avoid excess nitrogen.",
+        "fertilizerProducts": ["Urea", "DAP", "MOP (potash)"],
+        "fertilizerUsage": "Additional fertilizer for disease control: 0 kg/acre. Apply routine NPK only at the soil-test and local maize-recommendation rate; fertilizer does not cure downy mildew.",
     },
     "Wheat___Foot_and_Root_Rots": {
         "crop": "Wheat",
@@ -85,6 +89,8 @@ TARGET_DISEASES = {
         "treatment": "Confirm the cause in the field; use clean seed and rotate away from susceptible cereals where practical.",
         "prevention": "Use locally recommended varieties and maintain crop rotation and field drainage.",
         "fertilizerAdvice": "Correct documented nutrient deficiencies using a soil test; fertilizer does not cure root rot.",
+        "fertilizerProducts": ["Urea", "DAP", "MOP (potash)"],
+        "fertilizerUsage": "Additional fertilizer for disease control: 0 kg/acre. Apply routine NPK only at the soil-test and local wheat-recommendation rate; correct only confirmed deficiencies.",
     },
     "Wheat___Black_Stem_Rust": {
         "crop": "Wheat",
@@ -95,6 +101,8 @@ TARGET_DISEASES = {
         "treatment": "Use resistant varieties and seek local crop-protection advice promptly when rust is detected.",
         "prevention": "Scout stems and spikes and follow regional rust monitoring and variety recommendations.",
         "fertilizerAdvice": "Avoid excessive nitrogen; apply balanced nutrients based on soil tests. Fertilizer does not cure rust.",
+        "fertilizerProducts": ["Urea", "DAP", "MOP (potash)"],
+        "fertilizerUsage": "Additional fertilizer for disease control: 0 kg/acre. Apply routine NPK only at the soil-test and local wheat-recommendation rate; avoid excess nitrogen.",
     },
     "Rice___Blast": {
         "crop": "Rice",
@@ -396,6 +404,8 @@ class PlantDiseaseModel:
             "treatment": info["treatment"],
             "prevention": info["prevention"],
             "fertilizerAdvice": info["fertilizerAdvice"],
+            "fertilizerProducts": info.get("fertilizerProducts", ["Apply only as advised by a soil test"]),
+            "fertilizerUsage": info.get("fertilizerUsage", "Use only the locally recommended, soil-test-based rate."),
             "affectedCropParts": ["Leaves", "stems"],
             "topPredictions": [{"crop": crop, "disease": disease_name, "label": f"{crop} — {disease_name}"}],
             "modelName": "Ten-image reference matcher",

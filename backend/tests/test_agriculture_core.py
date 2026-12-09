@@ -2,7 +2,7 @@ from io import BytesIO
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from backend.app.main import app
 
@@ -110,3 +110,21 @@ def test_password_recovery_does_not_return_fixed_demo_otp():
     response = client.post("/api/auth/forgot-password", json={"identifier": "farmer@example.test"})
     assert response.status_code == 503
     assert "demoOtp" not in response.json()
+
+
+
+def test_disease_analysis_rejects_browser_screenshot():
+    authenticate_test_farmer()
+    screenshot = Image.new("RGB", (1366, 768), "white")
+    draw = ImageDraw.Draw(screenshot)
+    draw.rectangle((0, 0, 1365, 85), fill=(230, 230, 230))
+    draw.rectangle((20, 120, 280, 700), fill=(245, 245, 245))
+    draw.rectangle((320, 180, 900, 360), fill=(235, 235, 235))
+    buffer = BytesIO()
+    screenshot.save(buffer, format="PNG")
+    response = client.post(
+        "/api/disease/analyze",
+        files={"file": ("screen.png", buffer.getvalue(), "image/png")},
+    )
+    assert response.status_code == 422
+    assert "not a plant photo" in response.json()["detail"].lower()

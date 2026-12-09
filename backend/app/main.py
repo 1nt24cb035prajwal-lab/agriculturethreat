@@ -549,6 +549,20 @@ async def get_reports(farmer: dict = Depends(require_farmer)):
     return {"items": database.get_activity(farmer["id"]), "pdfExport": "not_configured"}
 
 
+def _looks_like_browser_screenshot(image: Image.Image) -> bool:
+    """Reject obvious desktop/browser screenshots before crop-disease analysis."""
+    width, height = image.size
+    if width < 1000 or height < 600 or width / max(height, 1) < 1.45:
+        return False
+    sample = image.convert("RGB").resize((64, 64))
+    pixels = list(sample.getdata())
+    bright_neutral = sum(
+        1 for red, green, blue in pixels
+        if min(red, green, blue) >= 218 and max(red, green, blue) - min(red, green, blue) <= 24
+    )
+    return bright_neutral / max(len(pixels), 1) >= 0.22
+
+
 @app.post("/api/disease/analyze")
 async def analyze_disease(
     file: UploadFile = File(...),
@@ -576,6 +590,11 @@ async def analyze_disease(
         if source_image.width * source_image.height > 20_000_000:
             raise HTTPException(status_code=400, detail="Crop image dimensions are too large to analyze.")
         image = source_image.convert("RGB")
+        if _looks_like_browser_screenshot(image):
+            raise HTTPException(
+                status_code=422,
+                detail="This is not a plant photo. Please upload a clear photo of a crop or plant."
+            )
         farm = database.get_farm(farmer["id"])
         selected_crop = (cropName or farm.get("cropName") or "").strip()
         result = MODEL_ENGINE.predict(image, crop_name=selected_crop or None)
