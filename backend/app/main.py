@@ -401,7 +401,7 @@ async def search_farm_location(q: str, farmer: dict = Depends(require_farmer)):
         results = await integrations.search_location(query)
     except integrations.ProviderUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return {"results": results, "source": "OpenStreetMap Nominatim"}
+    return {"results": results, "source": "Photon / OpenStreetMap (Nominatim fallback)"}
 
 
 @app.get("/api/disease")
@@ -473,7 +473,7 @@ async def get_water(farmer: dict = Depends(require_farmer)):
         "nextSevenDaysLitersEstimate": sum(day["estimatedIrrigationLiters"] for day in daily_estimates),
         "forecast": daily_estimates,
         "estimate": True,
-        "notice": "Planning estimate from Open-Meteo FAO reference ET, generic crop coefficients, forecast rainfall, and assumed irrigation efficiency. Soil moisture, local calibration, and sensor readings are not included.",
+        "notice": "Planning estimate using MET Norway forecast rainfall, approximate Hargreaves reference ET, generic crop coefficients, and assumed irrigation efficiency. Soil moisture, local calibration, and sensor readings are not included.",
     }
     database.record_activity(farmer["id"], "water_requirement_estimate", {"crop": result["crop"], "dailyLiters": result["dailyIrrigationLitersEstimate"], "source": result["source"]})
     return result
