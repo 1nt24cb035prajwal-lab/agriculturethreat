@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
 import httpx
 
@@ -10,6 +11,8 @@ PHOTON_REVERSE_URL = "https://photon.komoot.io/reverse/"
 NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
 NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 HTTP_TIMEOUT = httpx.Timeout(12.0, connect=6.0)
+WEATHER_CACHE_TTL_SECONDS = 3 * 60 * 60
+_WEATHER_CACHE: dict[tuple[float, float], tuple[float, dict]] = {}
 REQUEST_HEADERS = {
     "User-Agent": "AgricultureThreatFusion/1.0 (+https://github.com/1nt24cb035prajwal-lab/agriculturethreat)",
     "Accept": "application/geo+json, application/json",
@@ -163,7 +166,11 @@ async def fetch_weather(latitude: float, longitude: float) -> dict:
     if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
         raise ProviderUnavailable("The saved farm coordinates are invalid. Update the farm location and try again.")
 
-    params = {"lat": round(latitude, 4), "lon": round(longitude, 4)}
+    cache_key = (round(latitude, 4), round(longitude, 4))
+    cached = _WEATHER_CACHE.get(cache_key)
+    if cached and time.monotonic() - cached[0] < WEATHER_CACHE_TTL_SECONDS:
+        return cached[1]
+    params = {"lat": cache_key[0], "lon": cache_key[1]}
     payload = None
     last_error = None
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers=REQUEST_HEADERS) as client:
@@ -288,7 +295,7 @@ async def fetch_weather(latitude: float, longitude: float) -> dict:
     if not forecast:
         raise ProviderUnavailable("MET Norway did not return any daily forecast values.")
     observed_at = current["time"]
-    return {
+    result = {
         "source": "MET Norway",
         "sourceUrl": "https://api.met.no/weatherapi/locationforecast/2.0/documentation",
         "timezone": "UTC",
@@ -308,6 +315,8 @@ async def fetch_weather(latitude: float, longitude: float) -> dict:
         "demoMode": False,
         "notice": "Weather forecast from MET Norway. Reference evapotranspiration is an approximate Hargreaves estimate for irrigation planning.",
     }
+    _WEATHER_CACHE[cache_key] = (time.monotonic(), result)
+    return result
 
 
 async def reverse_geocode(latitude: float, longitude: float) -> dict:
@@ -340,7 +349,28 @@ async def reverse_geocode(latitude: float, longitude: float) -> dict:
         except (httpx.HTTPError, ValueError) as exc:
             raise ProviderUnavailable("Location identification is temporarily unavailable. You can still save the selected map coordinates.") from exc
 
-    feature = ((payload or {}).get("features") or [{}])[0]
+    features = (payload or {}).get("features") or []
+    if not features:
+        try:
+            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers=REQUEST_HEADERS) as client:
+                response = await client.get(NOMINATIM_REVERSE_URL, params={"lat": latitude, "lon": longitude, "format": "jsonv2", "addressdetails": 1, "zoom": 18})
+                response.raise_for_status()
+                nominatim = response.json()
+                address = nominatim.get("address") or {}
+                return {
+                    "displayName": nominatim.get("display_name", ""),
+                    "village": address.get("village") or address.get("hamlet") or address.get("town") or address.get("suburb") or "",
+                    "taluk": address.get("county") or address.get("municipality") or address.get("subdistrict") or "",
+                    "district": address.get("state_district") or address.get("district") or "",
+                    "state": address.get("state") or "",
+                    "country": address.get("country") or "",
+                    "coordinates": {"latitude": latitude, "longitude": longitude},
+                    "source": "OpenStreetMap Nominatim fallback",
+                    "demoMode": False,
+                }
+        except (httpx.HTTPError, ValueError) as exc:
+            raise ProviderUnavailable("Location identification is temporarily unavailable. You can still save the selected map coordinates.") from exc
+    feature = features[0]
     props = feature.get("properties") or {}
     coordinates = (feature.get("geometry") or {}).get("coordinates") or [longitude, latitude]
     return {
@@ -395,4 +425,20 @@ async def search_location(query: str) -> list[dict]:
                 "district": address.get("state_district") or address.get("district") or "",
                 "state": address.get("state") or "",
             })
+    if not results and isinstance(payload, dict):
+        try:
+            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers=REQUEST_HEADERS) as client:
+                response = await client.get(NOMINATIM_SEARCH_URL, params={"q": query, "format": "jsonv2", "addressdetails": 1, "limit": 5})
+                response.raise_for_status()
+                for item in response.json() or []:
+                    address = item.get("address") or {}
+                    results.append({
+                        "displayName": item.get("display_name", ""),
+                        "latitude": float(item["lat"]), "longitude": float(item["lon"]),
+                        "village": address.get("village") or address.get("town") or address.get("suburb") or "",
+                        "district": address.get("state_district") or address.get("district") or "",
+                        "state": address.get("state") or "",
+                    })
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            raise ProviderUnavailable("Place search is temporarily unavailable. You can still choose the farm point directly on the map.") from exc
     return results
