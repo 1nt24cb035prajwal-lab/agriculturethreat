@@ -138,7 +138,7 @@ def test_weather_and_location_providers_use_saved_coordinates_and_return_source_
         },
     )
     weather_data = {
-        "source": "Open-Meteo",
+        "source": "MET Norway",
         "retrievedAt": "2026-10-31T12:00",
         "current": {"temperatureC": 27, "humidityPercent": 60, "rainfallMm": 0, "windSpeedKph": 45, "condition": "Clear sky"},
         "forecast": [{"date": "2026-10-31", "condition": "Clear sky", "temperatureMinC": 20, "temperatureMaxC": 41, "rainProbabilityPercent": 10, "rainfallMm": 0}],
@@ -146,7 +146,7 @@ def test_weather_and_location_providers_use_saved_coordinates_and_return_source_
     with patch("backend.app.main.integrations.fetch_weather", new=AsyncMock(return_value=weather_data)) as provider:
         response = client.get("/api/weather")
     assert response.status_code == 200
-    assert response.json()["source"] == "Open-Meteo"
+    assert response.json()["source"] == "MET Norway"
     provider.assert_awaited_once_with(12.3, 76.6)
 
     with patch("backend.app.main.integrations.fetch_weather", new=AsyncMock(return_value=weather_data)) as provider:
@@ -207,7 +207,7 @@ def test_water_estimate_uses_weather_et0_saved_crop_area_and_irrigation():
         },
     )
     forecast = [{"date": f"2026-11-0{day}", "referenceEvapotranspirationMm": 5, "rainfallMm": 0} for day in range(1, 8)]
-    provider_data = {"source": "Open-Meteo", "sourceUrl": "https://open-meteo.com/", "forecast": forecast}
+    provider_data = {"source": "MET Norway", "sourceUrl": "https://open-meteo.com/", "forecast": forecast}
     with patch("backend.app.main.integrations.fetch_weather", new=AsyncMock(return_value=provider_data)):
         response = client.get("/api/water")
     assert response.status_code == 200
