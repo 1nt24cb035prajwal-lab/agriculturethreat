@@ -4,10 +4,16 @@ import asyncio
 
 import httpx
 
-OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+MET_WEATHER_URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
+PHOTON_SEARCH_URL = "https://photon.komoot.io/api/"
+PHOTON_REVERSE_URL = "https://photon.komoot.io/reverse/"
 NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
 NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
-HTTP_TIMEOUT = httpx.Timeout(8.0, connect=4.0)
+HTTP_TIMEOUT = httpx.Timeout(12.0, connect=6.0)
+REQUEST_HEADERS = {
+    "User-Agent": "AgricultureThreatFusion/1.0 (+https://github.com/1nt24cb035prajwal-lab/agriculturethreat)",
+    "Accept": "application/geo+json, application/json",
+}
 
 
 class ProviderUnavailable(Exception):
@@ -138,175 +144,238 @@ def analyze_weather_threats(weather: dict) -> list[dict]:
     return alerts
 
 
+def _hargreaves_et0(latitude: float, day_of_year: int, t_min: float, t_max: float) -> float | None:
+    """Approximate reference ET (mm/day); clearly an estimate, not measured FAO-56 ET0."""
+    import math
+    mean_temp = (t_min + t_max) / 2
+    if t_max <= t_min or mean_temp <= -17.8:
+        return None
+    lat = math.radians(max(-89.9, min(89.9, latitude)))
+    inverse_distance = 1 + 0.033 * math.cos(2 * math.pi * day_of_year / 365)
+    declination = 0.409 * math.sin(2 * math.pi * day_of_year / 365 - 1.39)
+    sunset_angle = math.acos(max(-1.0, min(1.0, -math.tan(lat) * math.tan(declination))))
+    solar_angle = sunset_angle * math.sin(lat) * math.sin(declination) + math.cos(lat) * math.cos(declination) * math.sin(sunset_angle)
+    radiation = (24 * 60 / math.pi) * 0.0820 * inverse_distance * solar_angle
+    return max(0.0, 0.0023 * (mean_temp + 17.8) * math.sqrt(t_max - t_min) * radiation)
+
+
 async def fetch_weather(latitude: float, longitude: float) -> dict:
     if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
         raise ProviderUnavailable("The saved farm coordinates are invalid. Update the farm location and try again.")
 
-    params = {
-        "latitude": latitude,
-        "longitude": longitude,
-        "current": "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,wind_speed_10m,cloud_cover,weather_code",
-        "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,et0_fao_evapotranspiration",
-        "timezone": "auto",
-        "forecast_days": 7,
-    }
-
-    # Retry short-lived network, rate-limit, and provider-server failures.
+    params = {"lat": round(latitude, 4), "lon": round(longitude, 4)}
     payload = None
     last_error = None
-    async with httpx.AsyncClient(
-        timeout=httpx.Timeout(25.0, connect=10.0),
-        headers={"User-Agent": "AgricultureThreatFusion/1.0 (farm weather lookup)"},
-    ) as client:
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers=REQUEST_HEADERS) as client:
         for attempt in range(3):
             try:
-                response = await client.get(OPEN_METEO_URL, params=params)
-                if response.status_code == 429 or response.status_code >= 500:
-                    response.raise_for_status()
+                response = await client.get(MET_WEATHER_URL, params=params)
                 response.raise_for_status()
                 payload = response.json()
                 break
             except httpx.HTTPStatusError as exc:
                 last_error = exc
-                status = exc.response.status_code
-                if status != 429 and status < 500:
-                    try:
-                        detail = exc.response.json().get("reason") or exc.response.json().get("message")
-                    except (ValueError, AttributeError):
-                        detail = None
+                if exc.response.status_code not in {408, 429} and exc.response.status_code < 500:
                     raise ProviderUnavailable(
-                        f"Open-Meteo rejected the weather request (HTTP {status})"
-                        + (f": {detail}" if detail else ". Check the farm coordinates and requested weather data.")
+                        f"MET Norway weather service rejected the request (HTTP {exc.response.status_code})."
                     ) from exc
-            except (httpx.TimeoutException, httpx.RequestError) as exc:
+            except (httpx.TimeoutException, httpx.RequestError, ValueError) as exc:
                 last_error = exc
-            except ValueError as exc:
-                raise ProviderUnavailable("Open-Meteo returned a response that could not be read. Please try again.") from exc
-
             if attempt < 2:
                 await asyncio.sleep(attempt + 1)
 
-    if payload is None:
-        reason = "timed out" if isinstance(last_error, httpx.TimeoutException) else "could not be reached"
-        raise ProviderUnavailable(
-            f"Weather service {reason} after 3 attempts. Please refresh in a minute."
-        ) from last_error
-
     if not isinstance(payload, dict):
-        raise ProviderUnavailable("Open-Meteo returned an unexpected weather response. Please try again.")
+        reason = "timed out" if isinstance(last_error, httpx.TimeoutException) else "could not be reached"
+        raise ProviderUnavailable(f"Weather service {reason} after 3 attempts. Please refresh in a minute.") from last_error
 
-    if payload.get("error"):
-        reason = payload.get("reason") or payload.get("message") or "unknown provider error"
-        raise ProviderUnavailable(f"Open-Meteo weather error: {reason}")
+    series = (payload.get("properties") or {}).get("timeseries") or []
+    if not series:
+        raise ProviderUnavailable("MET Norway did not return forecast data for this farm location.")
 
-    current = payload.get("current") or {}
-    daily = payload.get("daily") or {}
-    required_current = ("temperature_2m", "relative_humidity_2m", "precipitation", "wind_speed_10m", "weather_code")
-    if not isinstance(current, dict) or any(current.get(key) is None for key in required_current):
-        raise ProviderUnavailable("Open-Meteo returned incomplete current-weather data. Please refresh later.")
+    from datetime import datetime, timezone
+    daily: dict[str, dict] = {}
+    current = None
+    now = datetime.now(timezone.utc)
+    for point in series:
+        try:
+            timestamp = datetime.fromisoformat(point["time"].replace("Z", "+00:00"))
+            details = ((point.get("data") or {}).get("instant") or {}).get("details") or {}
+            temperature = details.get("air_temperature")
+            if temperature is None:
+                continue
+            if current is None or abs((timestamp - now).total_seconds()) < abs((datetime.fromisoformat(current["time"].replace("Z", "+00:00")) - now).total_seconds()):
+                current = {"time": point["time"], "details": details, "data": point.get("data") or {}}
+            day_key = timestamp.date().isoformat()
+            bucket = daily.setdefault(day_key, {"date": day_key, "temps": [], "rainfallMm": 0.0, "rainProbabilityPercent": None, "condition": "Unknown conditions"})
+            bucket["temps"].append(float(temperature))
+            next_hour = (point.get("data") or {}).get("next_1_hours") or {}
+            next_six = (point.get("data") or {}).get("next_6_hours") or {}
+            precipitation = (next_hour.get("details") or {}).get("precipitation_amount")
+            if precipitation is None:
+                precipitation = (next_six.get("details") or {}).get("precipitation_amount", 0)
+                # Six-hour totals are distributed across their six forecast hours.
+                bucket["rainfallMm"] += float(precipitation or 0) / 6
+            else:
+                bucket["rainfallMm"] += float(precipitation or 0)
+            probability = (next_hour.get("details") or {}).get("probability_of_precipitation")
+            if probability is None:
+                probability = (next_six.get("details") or {}).get("probability_of_precipitation")
+            if probability is not None:
+                old = bucket["rainProbabilityPercent"]
+                bucket["rainProbabilityPercent"] = max(float(probability), old or 0)
+        except (KeyError, TypeError, ValueError):
+            continue
 
-    required_daily = (
-        "time", "weather_code", "temperature_2m_max", "temperature_2m_min",
-        "precipitation_probability_max", "precipitation_sum",
-    )
-    if not isinstance(daily, dict):
-        raise ProviderUnavailable("Open-Meteo did not return a daily forecast. Please refresh later.")
-    missing = [key for key in required_daily if not isinstance(daily.get(key), list) or not daily.get(key)]
-    if missing:
-        raise ProviderUnavailable("Open-Meteo returned an incomplete 7-day forecast. Please refresh later.")
+    if current is None or not daily:
+        raise ProviderUnavailable("MET Norway returned incomplete weather data. Please try again later.")
 
-    day_count = min(len(daily[key]) for key in required_daily)
-    et0_values = daily.get("et0_fao_evapotranspiration")
-    if not isinstance(et0_values, list):
-        et0_values = []
+    current_details = current["details"]
+    current_data = current["data"]
+    current_symbol = (
+        ((current_data.get("next_1_hours") or {}).get("summary") or {}).get("symbol_code")
+        or ((current_data.get("next_6_hours") or {}).get("summary") or {}).get("symbol_code")
+        or ""
+    ).lower()
+    if "thunder" in current_symbol:
+        condition = "Thunderstorm"
+    elif "snow" in current_symbol or "sleet" in current_symbol:
+        condition = "Snow"
+    elif "rain" in current_symbol or "shower" in current_symbol:
+        condition = "Rain"
+    elif "fog" in current_symbol:
+        condition = "Fog"
+    elif "cloud" in current_symbol or "overcast" in current_symbol:
+        condition = "Cloudy"
+    else:
+        condition = "Clear sky"
 
     forecast = []
-    for index in range(day_count):
-        try:
-            forecast.append({
-                "date": daily["time"][index],
-                "condition": _weather_code_description(int(daily["weather_code"][index])),
-                "temperatureMaxC": daily["temperature_2m_max"][index],
-                "temperatureMinC": daily["temperature_2m_min"][index],
-                "rainProbabilityPercent": daily["precipitation_probability_max"][index],
-                "rainfallMm": daily["precipitation_sum"][index],
-                "referenceEvapotranspirationMm": et0_values[index] if index < len(et0_values) else None,
-            })
-        except (TypeError, ValueError, IndexError) as exc:
-            raise ProviderUnavailable("Open-Meteo returned invalid daily forecast values. Please refresh later.") from exc
+    for date_key in sorted(daily)[:7]:
+        bucket = daily[date_key]
+        temps = bucket["temps"]
+        if not temps:
+            continue
+        from datetime import date
+        day_number = date.fromisoformat(date_key).timetuple().tm_yday
+        low, high = min(temps), max(temps)
+        forecast.append({
+            "date": date_key,
+            "condition": bucket["condition"],
+            "temperatureMaxC": round(high, 1),
+            "temperatureMinC": round(low, 1),
+            "rainProbabilityPercent": round(bucket["rainProbabilityPercent"] or 0),
+            "rainfallMm": round(bucket["rainfallMm"], 1),
+            "referenceEvapotranspirationMm": _hargreaves_et0(latitude, day_number, low, high),
+        })
 
     if not forecast:
-        raise ProviderUnavailable("Open-Meteo did not return any forecast days. Please refresh later.")
-
-    try:
-        condition = _weather_code_description(int(current["weather_code"]))
-    except (TypeError, ValueError) as exc:
-        raise ProviderUnavailable("Open-Meteo returned an invalid current weather condition.") from exc
-
+        raise ProviderUnavailable("MET Norway did not return any daily forecast values.")
+    observed_at = current["time"]
     return {
-        "source": "Open-Meteo",
-        "sourceUrl": "https://open-meteo.com/",
-        "timezone": payload.get("timezone"),
-        "coordinates": {"latitude": payload.get("latitude"), "longitude": payload.get("longitude")},
+        "source": "MET Norway",
+        "sourceUrl": "https://api.met.no/weatherapi/locationforecast/2.0/documentation",
+        "timezone": "UTC",
+        "coordinates": {"latitude": latitude, "longitude": longitude},
         "current": {
-            "temperatureC": current["temperature_2m"],
-            "feelsLikeC": current.get("apparent_temperature"),
-            "humidityPercent": current["relative_humidity_2m"],
-            "rainfallMm": current["precipitation"],
-            "windSpeedKph": current["wind_speed_10m"],
-            "cloudCoverPercent": current.get("cloud_cover"),
+            "temperatureC": current_details.get("air_temperature"),
+            "feelsLikeC": current_details.get("apparent_air_temperature"),
+            "humidityPercent": current_details.get("relative_humidity"),
+            "rainfallMm": (current_data.get("next_1_hours") or {}).get("details", {}).get("precipitation_amount", 0),
+            "windSpeedKph": round(float(current_details.get("wind_speed") or 0) * 3.6, 1),
+            "cloudCoverPercent": current_details.get("cloud_area_fraction"),
             "condition": condition,
-            "observedAt": current.get("time"),
+            "observedAt": observed_at,
         },
         "forecast": forecast,
-        "retrievedAt": current.get("time"),
+        "retrievedAt": observed_at,
         "demoMode": False,
+        "notice": "Weather forecast from MET Norway. Reference evapotranspiration is an approximate Hargreaves estimate for irrigation planning.",
     }
 
 
 async def reverse_geocode(latitude: float, longitude: float) -> dict:
-    params = {"lat": latitude, "lon": longitude, "format": "jsonv2", "addressdetails": 1, "zoom": 18}
+    params = {"lat": latitude, "lon": longitude}
+    payload = None
+    source = "Photon / OpenStreetMap"
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers={"User-Agent": "AgricultureThreatFusion/1.0 (farm location lookup)"}) as client:
-            response = await client.get(NOMINATIM_REVERSE_URL, params=params)
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers=REQUEST_HEADERS) as client:
+            response = await client.get(PHOTON_REVERSE_URL, params=params)
             response.raise_for_status()
             payload = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        raise ProviderUnavailable("OpenStreetMap location lookup is temporarily unavailable.") from exc
+    except (httpx.HTTPError, ValueError):
+        try:
+            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers=REQUEST_HEADERS) as client:
+                response = await client.get(NOMINATIM_REVERSE_URL, params={"lat": latitude, "lon": longitude, "format": "jsonv2", "addressdetails": 1, "zoom": 18})
+                response.raise_for_status()
+                nominatim = response.json()
+                address = nominatim.get("address") or {}
+                return {
+                    "displayName": nominatim.get("display_name", ""),
+                    "village": address.get("village") or address.get("hamlet") or address.get("town") or address.get("suburb") or "",
+                    "taluk": address.get("county") or address.get("municipality") or address.get("subdistrict") or "",
+                    "district": address.get("state_district") or address.get("district") or "",
+                    "state": address.get("state") or "",
+                    "country": address.get("country") or "",
+                    "coordinates": {"latitude": latitude, "longitude": longitude},
+                    "source": "OpenStreetMap Nominatim fallback",
+                    "demoMode": False,
+                }
+        except (httpx.HTTPError, ValueError) as exc:
+            raise ProviderUnavailable("Location identification is temporarily unavailable. You can still save the selected map coordinates.") from exc
 
-    address = payload.get("address") or {}
+    feature = ((payload or {}).get("features") or [{}])[0]
+    props = feature.get("properties") or {}
+    coordinates = (feature.get("geometry") or {}).get("coordinates") or [longitude, latitude]
     return {
-        "displayName": payload.get("display_name", ""),
-        "village": address.get("village") or address.get("hamlet") or address.get("town") or address.get("suburb") or "",
-        "taluk": address.get("county") or address.get("municipality") or address.get("subdistrict") or "",
-        "district": address.get("state_district") or address.get("district") or "",
-        "state": address.get("state") or "",
-        "country": address.get("country") or "",
-        "coordinates": {"latitude": latitude, "longitude": longitude},
-        "source": "OpenStreetMap Nominatim",
+        "displayName": props.get("name") or props.get("city") or props.get("county") or "Selected map location",
+        "village": props.get("locality") or props.get("district") or props.get("city") or "",
+        "taluk": props.get("county") or "",
+        "district": props.get("county") or props.get("state") or "",
+        "state": props.get("state") or "",
+        "country": props.get("country") or "",
+        "coordinates": {"latitude": float(coordinates[1]), "longitude": float(coordinates[0])},
+        "source": source,
         "demoMode": False,
     }
 
 
 async def search_location(query: str) -> list[dict]:
-    params = {"q": query, "format": "jsonv2", "addressdetails": 1, "limit": 5}
-    try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers={"User-Agent": "AgricultureThreatFusion/1.0 (farm location search)"}) as client:
-            response = await client.get(NOMINATIM_SEARCH_URL, params=params)
+    payload = None
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers=REQUEST_HEADERS) as client:
+        try:
+            response = await client.get(PHOTON_SEARCH_URL, params={"q": query, "limit": 5, "lang": "en"})
             response.raise_for_status()
             payload = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        raise ProviderUnavailable("OpenStreetMap place search is temporarily unavailable.") from exc
+        except (httpx.HTTPError, ValueError):
+            try:
+                response = await client.get(NOMINATIM_SEARCH_URL, params={"q": query, "format": "jsonv2", "addressdetails": 1, "limit": 5})
+                response.raise_for_status()
+                payload = response.json()
+            except (httpx.HTTPError, ValueError) as exc:
+                raise ProviderUnavailable("Place search is temporarily unavailable. You can still choose the farm point directly on the map.") from exc
 
     results = []
-    for item in payload:
-        address = item.get("address") or {}
-        results.append({
-            "displayName": item.get("display_name", ""),
-            "latitude": float(item["lat"]),
-            "longitude": float(item["lon"]),
-            "village": address.get("village") or address.get("town") or address.get("suburb") or "",
-            "district": address.get("state_district") or address.get("district") or "",
-            "state": address.get("state") or "",
-        })
+    if isinstance(payload, dict):
+        for feature in payload.get("features") or []:
+            props = feature.get("properties") or {}
+            coords = (feature.get("geometry") or {}).get("coordinates") or []
+            if len(coords) < 2:
+                continue
+            results.append({
+                "displayName": props.get("name") or ", ".join(str(props.get(key)) for key in ("city", "county", "state", "country") if props.get(key)),
+                "latitude": float(coords[1]), "longitude": float(coords[0]),
+                "village": props.get("locality") or props.get("district") or props.get("city") or "",
+                "district": props.get("county") or props.get("district") or "",
+                "state": props.get("state") or "",
+            })
+    else:
+        for item in payload or []:
+            address = item.get("address") or {}
+            results.append({
+                "displayName": item.get("display_name", ""),
+                "latitude": float(item["lat"]), "longitude": float(item["lon"]),
+                "village": address.get("village") or address.get("town") or address.get("suburb") or "",
+                "district": address.get("state_district") or address.get("district") or "",
+                "state": address.get("state") or "",
+            })
     return results
