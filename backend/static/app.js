@@ -270,9 +270,9 @@ const routeTitles = {
   farm: ['Farm records', 'Crop and Land Information'],
   recommendations: ['Decision support', 'Crop Recommendation'],
   disease: ['Image review', 'Disease Detection'],
-  weather: ['Open-Meteo', 'Weather Monitoring'],
+  weather: ['MET Norway', 'Weather Monitoring'],
   yield: ['Historical district-level model', 'Crop Yield'],
-  threats: ['Open-Meteo indicators', 'Weather Threat Alerts'],
+  threats: ['MET Norway indicators', 'Weather Threat Alerts'],
   history: ['Your account records', 'Activity History'],
   reports: ['Export saved records', 'Reports'],
   settings: ['Farmer account', 'Settings']
