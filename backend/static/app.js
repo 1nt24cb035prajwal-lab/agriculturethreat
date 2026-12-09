@@ -469,10 +469,18 @@ const analyzeDisease = async (event) => {
       && Number.isFinite(Number(result.confidencePct)) && result.scoreType !== 'reference_similarity'
       ? `<p><strong>Confidence:</strong> ${escapeHtml(result.confidencePct)}%</p>`
       : '';
-    const fertilizerNames = Array.isArray(result.fertilizerProducts) ? result.fertilizerProducts : [];
-    const fertilizerMarkup = fertilizerNames.length
-      ? fertilizerNames.map(escapeHtml).join(', ')
-      : 'Use a balanced fertilizer only if recommended by a soil test.';
+    const fertilizerProducts = Array.isArray(result.fertilizerProducts) ? result.fertilizerProducts : [];
+    const fertilizerMarkup = fertilizerProducts.length
+      ? fertilizerProducts.map((product) => {
+          const name = escapeHtml(product.name || 'Farmkey fertilizer');
+          const url = /^https:\/\/farmkey\.in\//i.test(product.url || '') ? escapeHtml(product.url) : 'https://farmkey.in/product-category/fertilizers';
+          const usage = escapeHtml(product.usage || 'Follow the product label.');
+          return `<li><a href="${url}" target="_blank" rel="noopener noreferrer">${name}</a><p>${usage}</p></li>`;
+        }).join('')
+      : '<li>No matching product is currently listed in the Farmkey fertilizer catalogue. Check the store catalogue.</li>';
+    const fertilizerStoreUrl = /^https:\/\/farmkey\.in\//i.test(result.fertilizerStoreUrl || '')
+      ? escapeHtml(result.fertilizerStoreUrl)
+      : 'https://farmkey.in/product-category/fertilizers';
     diseaseResult.innerHTML = `
       <div class="diagnosis-summary">
         <h3>${escapeHtml(cropTitle)} — ${escapeHtml(diseaseTitle)}</h3>
@@ -493,8 +501,9 @@ const analyzeDisease = async (event) => {
       </section>
       <section class="diagnosis-section">
         <h3>Fertilizer recommendation</h3>
-        <p><strong>Name:</strong> ${fertilizerMarkup}</p>
-        <p><strong>Amount and usage:</strong> ${escapeHtml(result.fertilizerUsage || result.fertilizerAdvice || 'Apply only at the soil-test-based rate recommended for this crop. No extra fertilizer dose is recommended for disease control.')}</p>
+        <ul>${fertilizerMarkup}</ul>
+        <p>${escapeHtml(result.fertilizerUsage || result.fertilizerAdvice || 'Confirm nutrient needs with a soil test. Fertilizer does not cure plant disease.')}</p>
+        <p><a href="${fertilizerStoreUrl}" target="_blank" rel="noopener noreferrer">View all fertilizers on Farmkey</a></p>
       </section>`;
     renderActivity((await api.get('/api/activity')).items);
   } catch (error) {

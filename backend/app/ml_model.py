@@ -65,8 +65,6 @@ TARGET_DISEASES = {
         "treatment": "Strip off affected lower leaves and sheaths. Reduce excessive planting density and use resistant varieties.",
         "prevention": "Maintain recommended plant spacing and scout lower leaves and sheaths regularly.",
         "fertilizerAdvice": "No fertilizer cures this fungal disease. Avoid excess nitrogen and apply nutrients according to a soil test.",
-        "fertilizerProducts": ["Urea", "DAP", "MOP (potash)"],
-        "fertilizerUsage": "Additional fertilizer for disease control: 0 kg/acre. Apply routine NPK only at the soil-test and local maize-recommendation rate; avoid excess nitrogen.",
     },
     "Maize___Downy_Mildew": {
         "crop": "Maize",
@@ -77,8 +75,6 @@ TARGET_DISEASES = {
         "treatment": "Use locally registered metalaxyl-treated seed before sowing and remove infected plants early.",
         "prevention": "Use healthy seed and inspect seedlings early; follow local pesticide labels and regulations.",
         "fertilizerAdvice": "No fertilizer cures downy mildew. Use balanced, soil-test-based nutrition and avoid excess nitrogen.",
-        "fertilizerProducts": ["Urea", "DAP", "MOP (potash)"],
-        "fertilizerUsage": "Additional fertilizer for disease control: 0 kg/acre. Apply routine NPK only at the soil-test and local maize-recommendation rate; fertilizer does not cure downy mildew.",
     },
     "Wheat___Foot_and_Root_Rots": {
         "crop": "Wheat",
@@ -89,8 +85,6 @@ TARGET_DISEASES = {
         "treatment": "Confirm the cause in the field; use clean seed and rotate away from susceptible cereals where practical.",
         "prevention": "Use locally recommended varieties and maintain crop rotation and field drainage.",
         "fertilizerAdvice": "Correct documented nutrient deficiencies using a soil test; fertilizer does not cure root rot.",
-        "fertilizerProducts": ["Urea", "DAP", "MOP (potash)"],
-        "fertilizerUsage": "Additional fertilizer for disease control: 0 kg/acre. Apply routine NPK only at the soil-test and local wheat-recommendation rate; correct only confirmed deficiencies.",
     },
     "Wheat___Black_Stem_Rust": {
         "crop": "Wheat",
@@ -101,8 +95,6 @@ TARGET_DISEASES = {
         "treatment": "Use resistant varieties and seek local crop-protection advice promptly when rust is detected.",
         "prevention": "Scout stems and spikes and follow regional rust monitoring and variety recommendations.",
         "fertilizerAdvice": "Avoid excessive nitrogen; apply balanced nutrients based on soil tests. Fertilizer does not cure rust.",
-        "fertilizerProducts": ["Urea", "DAP", "MOP (potash)"],
-        "fertilizerUsage": "Additional fertilizer for disease control: 0 kg/acre. Apply routine NPK only at the soil-test and local wheat-recommendation rate; avoid excess nitrogen.",
     },
     "Rice___Blast": {
         "crop": "Rice",
@@ -208,6 +200,39 @@ CROP_DISPLAY_ALIASES = {"apple": "Apple", "blueberry": "Blueberry", "cherry": "C
 
 # Common crop nutrient issues to inspect in the field. These are screening clues,
 # not diagnoses inferred from a leaf-disease classifier.
+FARMKEY_FERTILIZER_CATALOG = [
+    {
+        "name": "IPL Bio NPK",
+        "url": "https://farmkey.in/product/ipl-bio-npk",
+        "nutrients": ["nitrogen", "phosphorus", "potassium"],
+        "usage": "1 L/acre. Farmkey lists soil, foliar and drip application; follow the product label for the chosen method.",
+    },
+    {
+        "name": "MEHIN NPK 12:61:00",
+        "url": "https://farmkey.in/product/mehin-npk126100-1-kg-1",
+        "nutrients": ["nitrogen", "phosphorus"],
+        "usage": "Use only when phosphorus is required by a soil test. Follow the pack label; Farmkey does not list an application dose on the product page.",
+    },
+    {
+        "name": "BHUMI FERT NPK 00:52:34",
+        "url": "https://farmkey.in/product/bhumi-fert-npk-005234-25kg",
+        "nutrients": ["phosphorus", "potassium"],
+        "usage": "Use only when phosphorus and/or potassium are required by a soil test. Follow the pack label; Farmkey does not list an application dose on the product page.",
+    },
+    {
+        "name": "Notrilod NPK 12:37:25",
+        "url": "https://farmkey.in/product/Notrilod%20npk%2012.37.25-1kg",
+        "nutrients": ["nitrogen", "phosphorus", "potassium"],
+        "usage": "Follow the pack label and soil-test recommendation; Farmkey does not list an application dose on the product page.",
+    },
+    {
+        "name": "Agromin Gold",
+        "url": "https://farmkey.in/product/agromin-1",
+        "nutrients": ["zinc", "iron", "boron", "magnesium", "sulphur", "calcium"],
+        "usage": "Micronutrient chelate product. Apply only when a micronutrient need is confirmed and follow the pack label; Farmkey does not list a dose on this product page.",
+    },
+]
+
 NUTRIENT_GUIDANCE = {
     "nitrogen": {
         "name": "Nitrogen (N)",
@@ -758,7 +783,7 @@ class PlantDiseaseModel:
         crop_key = str(crop_name or "").strip().lower()
         keys = CROP_NUTRIENT_CHECKS.get(crop_key, ["nitrogen", "phosphorus", "potassium", "zinc"])
         items = []
-        fertilizer_names = []
+        selected_nutrients = set(keys)
         for key in keys:
             item = NUTRIENT_GUIDANCE.get(key)
             if not item:
@@ -766,16 +791,39 @@ class PlantDiseaseModel:
             items.append({
                 "nutrient": item["name"],
                 "possibleSymptoms": item["symptoms"],
-                "fertilizers": item["fertilizers"],
             })
-            fertilizer_names.extend(item["fertilizers"])
+
+        # Recommend only products with a product page on Farmkey. Filter by the
+        # crop's nutrient screening profile instead of repeating generic brands.
+        products = [
+            {
+                "name": product["name"],
+                "url": product["url"],
+                "usage": product["usage"],
+                "matchedNutrients": [
+                    nutrient for nutrient in product["nutrients"]
+                    if nutrient in selected_nutrients
+                ],
+            }
+            for product in FARMKEY_FERTILIZER_CATALOG
+            if any(nutrient in selected_nutrients for nutrient in product["nutrients"])
+        ]
+        # Keep the list concise and put the most relevant, targeted items first.
+        products.sort(key=lambda product: (
+            -len(product["matchedNutrients"]),
+            product["name"],
+        ))
+        products = products[:3]
         return {
             "nutrientDeficienciesToCheck": items,
-            "fertilizerRecommendations": list(dict.fromkeys(fertilizer_names)),
+            "fertilizerRecommendations": [product["name"] for product in products],
+            "fertilizerProducts": products,
+            "fertilizerUsage": "Select a product only after confirming the nutrient need with a soil test. Follow the product label and local agricultural advice; do not apply fertilizer as a cure for disease.",
             "nutrientNotice": (
-                "These are common nutrient issues to inspect for this crop, not deficiencies diagnosed from this photo. "
-                "Confirm with a soil or plant-tissue test and local agricultural advice before applying fertilizer."
+                "These are crop-specific nutrient checks, not deficiencies diagnosed from this photo. "
+                "Confirm with a soil or plant-tissue test before applying fertilizer. Product links are from Farmkey."
             ),
+            "fertilizerStoreUrl": "https://farmkey.in/product-category/fertilizers",
         }
 
     @staticmethod

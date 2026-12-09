@@ -128,3 +128,17 @@ def test_disease_analysis_rejects_browser_screenshot():
     )
     assert response.status_code == 422
     assert "not a plant photo" in response.json()["detail"].lower()
+
+
+
+def test_nutrient_guidance_recommends_only_farmkey_products_and_varies_by_crop():
+    maize = MODEL_ENGINE.nutrient_guidance("maize")
+    tomato = MODEL_ENGINE.nutrient_guidance("tomato")
+    assert maize["fertilizerProducts"]
+    assert tomato["fertilizerProducts"]
+    assert all(product["url"].startswith("https://farmkey.in/product/") for product in maize["fertilizerProducts"])
+    assert all(product["url"].startswith("https://farmkey.in/product/") for product in tomato["fertilizerProducts"])
+    assert {product["name"] for product in maize["fertilizerProducts"]} != {
+        product["name"] for product in tomato["fertilizerProducts"]
+    }
+    assert maize["fertilizerStoreUrl"] == "https://farmkey.in/product-category/fertilizers"
