@@ -4,7 +4,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
-from backend.app.main import app
+from backend.app.main import MODEL_ENGINE, app
 
 
 client = TestClient(app)
