@@ -207,7 +207,7 @@ def test_water_estimate_uses_weather_et0_saved_crop_area_and_irrigation():
         },
     )
     forecast = [{"date": f"2026-11-0{day}", "referenceEvapotranspirationMm": 5, "rainfallMm": 0} for day in range(1, 8)]
-    provider_data = {"source": "MET Norway", "sourceUrl": "https://open-meteo.com/", "forecast": forecast}
+    provider_data = {"source": "MET Norway", "sourceUrl": "https://api.met.no/weatherapi/locationforecast/2.0/documentation", "forecast": forecast}
     with patch("backend.app.main.integrations.fetch_weather", new=AsyncMock(return_value=provider_data)):
         response = client.get("/api/water")
     assert response.status_code == 200
