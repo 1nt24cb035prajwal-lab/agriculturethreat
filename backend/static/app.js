@@ -531,24 +531,23 @@ const generateRecommendation = async (event) => {
     }
 
     const { crop, requestedCrop, suitability, locationZone, reason, irrigationAdvice, fertilizerAdvice, risk, yieldExpectation } = result.recommendation;
-    recommendationResult.innerHTML = `
-      <strong>Crop entered:</strong> ${escapeHtml(requestedCrop)}<br>
-      <strong>Recommended crop:</strong> ${escapeHtml(crop)} (${escapeHtml(suitability)})<br>
-      <strong>Farm:</strong> ${escapeHtml(result.location.village)}, ${escapeHtml(result.location.district)}, ${escapeHtml(result.location.state)}<br>
-      <strong>Location zone:</strong> ${escapeHtml(locationZone)}<br>
-      <strong>Why this crop:</strong> ${escapeHtml(reason)}<br>
-      <strong>Irrigation:</strong> ${escapeHtml(irrigationAdvice)}<br>
-      <strong>Fertilizer:</strong> ${escapeHtml(fertilizerAdvice)}<br>
-      <strong>Risk:</strong> ${escapeHtml(risk)}<br>
-      <strong>Yield expectation:</strong> ${escapeHtml(yieldExpectation)}<br>
-    `;
+    const farmerName = result.farmer?.name || 'Farmer';
+    const farmLocation = [result.location?.village, result.location?.district, result.location?.state]
+      .filter(Boolean)
+      .map(escapeHtml)
+      .join(', ') || 'Location not available';
 
-    recommendationSummary.innerHTML = `
-      <div><strong>Farmer:</strong> ${escapeHtml(result.farmer.name)}</div>
-      <div><strong>Farm:</strong> ${escapeHtml(result.location.village)}, ${escapeHtml(result.location.district)}, ${escapeHtml(result.location.state)}</div>
+    recommendationResult.innerHTML = `
+      <div><strong>Farmer:</strong> ${escapeHtml(farmerName)}</div>
+      <div><strong>Farm:</strong> ${farmLocation}</div>
       <div><strong>Crop entered:</strong> ${escapeHtml(requestedCrop)}</div>
       <div><strong>Recommended crop:</strong> ${escapeHtml(crop)} (${escapeHtml(suitability)})</div>
-      <div><strong>Guidance:</strong> ${escapeHtml(irrigationAdvice)}</div>
+      <div><strong>Location zone:</strong> ${escapeHtml(locationZone)}</div>
+      <div><strong>Why this crop:</strong> ${escapeHtml(reason)}</div>
+      <div><strong>Irrigation:</strong> ${escapeHtml(irrigationAdvice)}</div>
+      <div><strong>Fertilizer:</strong> ${escapeHtml(fertilizerAdvice)}</div>
+      <div><strong>Risk:</strong> ${escapeHtml(risk)}</div>
+      <div><strong>Yield expectation:</strong> ${escapeHtml(yieldExpectation)}</div>
     `;
     renderActivity((await api.get('/api/activity')).items);
   } catch (error) {
