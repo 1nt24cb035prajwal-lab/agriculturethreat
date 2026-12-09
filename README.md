@@ -48,10 +48,10 @@ Farmer accounts, farm profiles, sessions, and activity history are stored in SQL
 
 Farmer accounts, farm profiles, image records, and activity history are stored in SQLite. Each authenticated farmer can save farm name, crop and variety, crop stage, land area, season, soil measurements, irrigation details, coordinates, and administrative location fields.
 
-- Weather and forecast: Open-Meteo, using saved farm coordinates.
-- Location search and reverse geocoding: OpenStreetMap Nominatim.
+- Weather and forecast: MET Norway Locationforecast, using saved farm coordinates. Reference evapotranspiration for irrigation planning is an approximate Hargreaves estimate.
+- Location search and reverse geocoding: Photon (OpenStreetMap data), with Nominatim fallback.
 - Mandi prices: the farmer dashboard links directly to the [Agmarknet visualization dashboard](https://visualize.data.gov.in/?inst=9ef84268-d588-465a-a308-a864a43d0070). In-app price results use the data.gov.in API and require `DATA_GOV_IN_API_KEY` and, if needed, `DATA_GOV_IN_MARKET_RESOURCE_ID`.
-- Weather threat alerts: current farm weather and a seven-day forecast from Open-Meteo are checked for configured heat, cold, strong-wind, and heavy-rain thresholds. Alerts refresh on dashboard load and every 15 minutes while open. These are weather indicators only, not pest/disease diagnoses or official emergency warnings.
+- Weather threat alerts: current farm weather and a seven-day forecast from MET Norway are checked for configured heat, cold, strong-wind, and heavy-rain thresholds. Alerts refresh on dashboard load and every 15 minutes while open. These are weather indicators only, not pest/disease diagnoses or official emergency warnings.
 - Yield: regional yield estimate from the trained India crop-production model when available; this is historical and not a farm-level or weather-adjusted forecast. See [dataset and licensing notes](backend/data/README.md).
 
 External integrations remain unavailable until their provider credentials and subscriptions are configured. The application should not display fabricated live readings.
