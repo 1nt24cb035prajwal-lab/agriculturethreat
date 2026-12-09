@@ -387,58 +387,92 @@ async def reverse_geocode(latitude: float, longitude: float) -> dict:
 
 
 async def search_location(query: str) -> list[dict]:
-    payload = None
+    """Search a place using independent providers so one outage does not break the map."""
+    failures = []
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers=REQUEST_HEADERS) as client:
+        # Photon (OpenStreetMap) is tried first.
         try:
-            response = await client.get(PHOTON_SEARCH_URL, params={"q": query, "limit": 5, "lang": "en"})
+            response = await client.get(
+                PHOTON_SEARCH_URL,
+                params={"q": query, "limit": 5, "lang": "en"},
+            )
             response.raise_for_status()
             payload = response.json()
-        except (httpx.HTTPError, ValueError):
-            try:
-                response = await client.get(NOMINATIM_SEARCH_URL, params={"q": query, "format": "jsonv2", "addressdetails": 1, "limit": 5})
-                response.raise_for_status()
-                payload = response.json()
-            except (httpx.HTTPError, ValueError) as exc:
-                raise ProviderUnavailable("Place search is temporarily unavailable. You can still choose the farm point directly on the map.") from exc
-
-    results = []
-    if isinstance(payload, dict):
-        for feature in payload.get("features") or []:
-            props = feature.get("properties") or {}
-            coords = (feature.get("geometry") or {}).get("coordinates") or []
-            if len(coords) < 2:
-                continue
-            results.append({
-                "displayName": props.get("name") or ", ".join(str(props.get(key)) for key in ("city", "county", "state", "country") if props.get(key)),
-                "latitude": float(coords[1]), "longitude": float(coords[0]),
-                "village": props.get("locality") or props.get("district") or props.get("city") or "",
-                "district": props.get("county") or props.get("district") or "",
-                "state": props.get("state") or "",
-            })
-    else:
-        for item in payload or []:
-            address = item.get("address") or {}
-            results.append({
-                "displayName": item.get("display_name", ""),
-                "latitude": float(item["lat"]), "longitude": float(item["lon"]),
-                "village": address.get("village") or address.get("town") or address.get("suburb") or "",
-                "district": address.get("state_district") or address.get("district") or "",
-                "state": address.get("state") or "",
-            })
-    if not results and isinstance(payload, dict):
-        try:
-            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers=REQUEST_HEADERS) as client:
-                response = await client.get(NOMINATIM_SEARCH_URL, params={"q": query, "format": "jsonv2", "addressdetails": 1, "limit": 5})
-                response.raise_for_status()
-                for item in response.json() or []:
-                    address = item.get("address") or {}
-                    results.append({
-                        "displayName": item.get("display_name", ""),
-                        "latitude": float(item["lat"]), "longitude": float(item["lon"]),
-                        "village": address.get("village") or address.get("town") or address.get("suburb") or "",
-                        "district": address.get("state_district") or address.get("district") or "",
-                        "state": address.get("state") or "",
-                    })
+            results = []
+            for feature in (payload.get("features") or []):
+                props = feature.get("properties") or {}
+                coords = (feature.get("geometry") or {}).get("coordinates") or []
+                if len(coords) < 2:
+                    continue
+                name = props.get("name") or props.get("city") or props.get("county") or query
+                results.append({
+                    "displayName": ", ".join(str(value) for value in (
+                        name, props.get("district"), props.get("county"),
+                        props.get("state"), props.get("country")
+                    ) if value),
+                    "latitude": float(coords[1]),
+                    "longitude": float(coords[0]),
+                    "village": props.get("locality") or props.get("name") or props.get("city") or "",
+                    "district": props.get("district") or props.get("county") or "",
+                    "state": props.get("state") or "",
+                })
+            if results:
+                return results
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-            raise ProviderUnavailable("Place search is temporarily unavailable. You can still choose the farm point directly on the map.") from exc
-    return results
+            failures.append(f"Photon: {exc}")
+
+        # Open-Meteo's free geocoding endpoint is an independent fallback;
+        # this is only for place lookup, not for weather forecasts.
+        try:
+            response = await client.get(
+                "https://geocoding-api.open-meteo.com/v1/search",
+                params={"name": query, "count": 5, "language": "en", "format": "json"},
+            )
+            response.raise_for_status()
+            payload = response.json()
+            results = []
+            for item in (payload.get("results") or []):
+                results.append({
+                    "displayName": ", ".join(str(value) for value in (
+                        item.get("name"), item.get("admin2"), item.get("admin1"), item.get("country")
+                    ) if value),
+                    "latitude": float(item["latitude"]),
+                    "longitude": float(item["longitude"]),
+                    "village": item.get("name") or "",
+                    "district": item.get("admin2") or item.get("admin1") or "",
+                    "state": item.get("admin1") or "",
+                })
+            if results:
+                return results
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            failures.append(f"Open-Meteo geocoding: {exc}")
+
+        # Nominatim is the final OpenStreetMap fallback.
+        try:
+            response = await client.get(
+                NOMINATIM_SEARCH_URL,
+                params={"q": query, "format": "jsonv2", "addressdetails": 1, "limit": 5},
+            )
+            response.raise_for_status()
+            payload = response.json()
+            results = []
+            for item in (payload or []):
+                address = item.get("address") or {}
+                results.append({
+                    "displayName": item.get("display_name", ""),
+                    "latitude": float(item["lat"]),
+                    "longitude": float(item["lon"]),
+                    "village": address.get("village") or address.get("hamlet") or address.get("town") or address.get("suburb") or "",
+                    "district": address.get("state_district") or address.get("district") or "",
+                    "state": address.get("state") or "",
+                })
+            if results:
+                return results
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            failures.append(f"Nominatim: {exc}")
+
+    if failures:
+        raise ProviderUnavailable(
+            "All place-search services are temporarily unavailable. You can still select the farm point directly on the map."
+        )
+    return []
